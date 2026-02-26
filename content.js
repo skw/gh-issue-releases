@@ -1,0 +1,252 @@
+// Content script — injected on GitHub issue pages.
+// Adds a "Releases" section to the issue sidebar.
+
+(function () {
+  "use strict";
+
+  const SECTION_ID = "gh-issue-releases-section";
+
+  // ---------------------------------------------------------------------------
+  // Entry point
+  // ---------------------------------------------------------------------------
+
+  function init() {
+    // Only run on issue pages (not PRs, not comment anchors, etc.)
+    if (!isIssuePage()) return;
+
+    injectSection();
+  }
+
+  function isIssuePage() {
+    // Matches /:owner/:repo/issues/:number (no sub-paths)
+    return /^\/[^/]+\/[^/]+\/issues\/\d+\/?$/.test(location.pathname);
+  }
+
+  // ---------------------------------------------------------------------------
+  // SPA / Turbo navigation support
+  // ---------------------------------------------------------------------------
+
+  // GitHub uses Turbo (formerly pjax) for navigation.
+  // Listen for the custom event that fires on each Turbo page load.
+  document.addEventListener("turbo:load", () => {
+    cleanup();
+    init();
+  });
+
+  // Also observe DOM mutations in case the sidebar is rendered asynchronously
+  // after the initial page load.
+  const observer = new MutationObserver(() => {
+    if (!isIssuePage()) return;
+    if (!document.getElementById(SECTION_ID)) {
+      injectSection();
+    }
+  });
+
+  observer.observe(document.body, { childList: true, subtree: true });
+
+  // Run immediately for the initial page load.
+  init();
+
+  // ---------------------------------------------------------------------------
+  // Sidebar injection
+  // ---------------------------------------------------------------------------
+
+  function cleanup() {
+    const existing = document.getElementById(SECTION_ID);
+    if (existing) existing.remove();
+  }
+
+  function injectSection() {
+    const sidebar = getSidebar();
+    if (!sidebar) return;
+
+    const section = buildLoadingSection();
+    insertIntoSidebar(sidebar, section);
+
+    fetchReleaseInfo()
+      .then((releases) => {
+        section.replaceWith(buildReleasesSection(releases));
+      })
+      .catch((err) => {
+        section.replaceWith(buildErrorSection(err.message));
+      });
+  }
+
+  function getSidebar() {
+    // GitHub renders the sidebar in a <div> with role="complementary" or
+    // in a specific layout column. Try several selectors in order of preference.
+    return (
+      document.querySelector(".Layout-sidebar") ||
+      document.querySelector("[data-testid='issue-sidebar']") ||
+      document.querySelector(".sidebar-attachments") ||
+      document.querySelector(".discussion-sidebar")
+    );
+  }
+
+  function insertIntoSidebar(sidebar, section) {
+    // Try to insert after the "Development" section.
+    const devSection = findDevelopmentSection(sidebar);
+    if (devSection) {
+      devSection.after(section);
+    } else {
+      sidebar.appendChild(section);
+    }
+  }
+
+  function findDevelopmentSection(sidebar) {
+    // GitHub's "Development" section contains an <h3> or similar with that text.
+    const headings = sidebar.querySelectorAll(
+      "h3, [class*='sidebar-heading'], .discussion-sidebar-item"
+    );
+    for (const el of headings) {
+      if (/development/i.test(el.textContent)) {
+        // Return the closest container block.
+        return (
+          el.closest(".discussion-sidebar-item") ||
+          el.closest("[class*='sidebar-section']") ||
+          el
+        );
+      }
+    }
+    return null;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Section builders
+  // ---------------------------------------------------------------------------
+
+  function buildLoadingSection() {
+    const section = document.createElement("div");
+    section.id = SECTION_ID;
+    section.className = "discussion-sidebar-item";
+    section.innerHTML = `
+      <div class="discussion-sidebar-heading text-bold">
+        <svg class="octicon mr-1" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
+          <path d="M2.5 7.775V2.75a.25.25 0 0 1 .25-.25h5.025a.25.25 0 0 1 .177.073l6.25 6.25a.25.25 0 0 1 0 .354l-5.025 5.025a.25.25 0 0 1-.354 0l-6.25-6.25a.25.25 0 0 1-.073-.177zm-1.5 0V2.75C1 1.784 1.784 1 2.75 1h5.025c.464 0 .91.184 1.238.513l6.25 6.25a1.75 1.75 0 0 1 0 2.474l-5.025 5.025a1.75 1.75 0 0 1-2.474 0l-6.25-6.25A1.75 1.75 0 0 1 1 7.775zM6 5a1 1 0 1 0 0 2 1 1 0 0 0 0-2z"/>
+        </svg>
+        Releases
+      </div>
+      <div class="gh-issue-releases-loading">
+        <span class="color-fg-muted">Loading…</span>
+      </div>
+    `;
+    return section;
+  }
+
+  function buildReleasesSection(releases) {
+    const section = document.createElement("div");
+    section.id = SECTION_ID;
+    section.className = "discussion-sidebar-item";
+
+    const header = `
+      <div class="discussion-sidebar-heading text-bold">
+        <svg class="octicon mr-1" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
+          <path d="M2.5 7.775V2.75a.25.25 0 0 1 .25-.25h5.025a.25.25 0 0 1 .177.073l6.25 6.25a.25.25 0 0 1 0 .354l-5.025 5.025a.25.25 0 0 1-.354 0l-6.25-6.25a.25.25 0 0 1-.073-.177zm-1.5 0V2.75C1 1.784 1.784 1 2.75 1h5.025c.464 0 .91.184 1.238.513l6.25 6.25a1.75 1.75 0 0 1 0 2.474l-5.025 5.025a1.75 1.75 0 0 1-2.474 0l-6.25-6.25A1.75 1.75 0 0 1 1 7.775zM6 5a1 1 0 1 0 0 2 1 1 0 0 0 0-2z"/>
+        </svg>
+        Releases
+      </div>
+    `;
+
+    if (releases.length === 0) {
+      section.innerHTML = `
+        ${header}
+        <span class="color-fg-muted">No releases found</span>
+      `;
+    } else {
+      const items = releases
+        .map(
+          (r) => `
+          <div class="gh-issue-releases-item">
+            <a href="${escapeAttr(r.url)}" class="Link--primary text-bold" target="_blank" rel="noopener noreferrer">
+              ${escapeHtml(r.tagName)}
+            </a>
+            <span class="color-fg-muted gh-issue-releases-date">
+              released ${relativeDate(r.publishedAt)}
+            </span>
+          </div>
+        `
+        )
+        .join("");
+
+      section.innerHTML = `${header}<div class="gh-issue-releases-list">${items}</div>`;
+    }
+
+    return section;
+  }
+
+  function buildErrorSection(message) {
+    const section = document.createElement("div");
+    section.id = SECTION_ID;
+    section.className = "discussion-sidebar-item";
+    section.innerHTML = `
+      <div class="discussion-sidebar-heading text-bold">
+        <svg class="octicon mr-1" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
+          <path d="M2.5 7.775V2.75a.25.25 0 0 1 .25-.25h5.025a.25.25 0 0 1 .177.073l6.25 6.25a.25.25 0 0 1 0 .354l-5.025 5.025a.25.25 0 0 1-.354 0l-6.25-6.25a.25.25 0 0 1-.073-.177zm-1.5 0V2.75C1 1.784 1.784 1 2.75 1h5.025c.464 0 .91.184 1.238.513l6.25 6.25a1.75 1.75 0 0 1 0 2.474l-5.025 5.025a1.75 1.75 0 0 1-2.474 0l-6.25-6.25A1.75 1.75 0 0 1 1 7.775zM6 5a1 1 0 1 0 0 2 1 1 0 0 0 0-2z"/>
+        </svg>
+        Releases
+      </div>
+      <span class="color-fg-muted" title="${escapeAttr(message)}">Could not load releases</span>
+    `;
+    return section;
+  }
+
+  // ---------------------------------------------------------------------------
+  // API call via background service worker
+  // ---------------------------------------------------------------------------
+
+  function fetchReleaseInfo() {
+    const [, owner, repo, , issueNumber] = location.pathname.split("/");
+    return new Promise((resolve, reject) => {
+      chrome.runtime.sendMessage(
+        {
+          type: "GET_RELEASE_INFO",
+          payload: { owner, repo, issueNumber: parseInt(issueNumber, 10) },
+        },
+        (response) => {
+          if (chrome.runtime.lastError) {
+            reject(new Error(chrome.runtime.lastError.message));
+          } else if (response && response.ok) {
+            resolve(response.data);
+          } else {
+            reject(new Error((response && response.error) || "Unknown error"));
+          }
+        }
+      );
+    });
+  }
+
+  // ---------------------------------------------------------------------------
+  // Utility helpers
+  // ---------------------------------------------------------------------------
+
+  function escapeHtml(str) {
+    return String(str)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+  }
+
+  function escapeAttr(str) {
+    return String(str)
+      .replace(/&/g, "&amp;")
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#39;");
+  }
+
+  function relativeDate(isoString) {
+    const date = new Date(isoString);
+    const diffMs = Date.now() - date.getTime();
+    const diffDays = Math.floor(diffMs / (1000 * 60 * 60 * 24));
+
+    if (diffDays < 1) return "today";
+    if (diffDays === 1) return "1 day ago";
+    if (diffDays < 7) return `${diffDays} days ago`;
+    if (diffDays < 14) return "1 week ago";
+    if (diffDays < 30) return `${Math.floor(diffDays / 7)} weeks ago`;
+    if (diffDays < 60) return "1 month ago";
+    if (diffDays < 365) return `${Math.floor(diffDays / 30)} months ago`;
+    if (diffDays < 730) return "1 year ago";
+    return `${Math.floor(diffDays / 365)} years ago`;
+  }
+})();

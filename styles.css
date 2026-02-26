@@ -1,0 +1,30 @@
+/* GitHub Issue Releases — sidebar section styles.
+ * These supplement GitHub's existing Primer CSS classes already on the page.
+ * Keep rules minimal — rely on GitHub's own classes as much as possible.
+ */
+
+#gh-issue-releases-section {
+  /* Ensure the section blends naturally with the sidebar */
+  margin-bottom: 16px;
+}
+
+.gh-issue-releases-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.gh-issue-releases-item {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 12px;
+}
+
+.gh-issue-releases-date {
+  font-size: 12px;
+}
+
+.gh-issue-releases-loading {
+  font-size: 12px;
+}

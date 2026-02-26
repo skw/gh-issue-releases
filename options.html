@@ -1,0 +1,269 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>GitHub Issue Releases — Options</title>
+    <style>
+      :root {
+        color-scheme: light dark;
+      }
+
+      body {
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica,
+          Arial, sans-serif;
+        font-size: 14px;
+        line-height: 1.5;
+        color: #24292f;
+        background: #ffffff;
+        margin: 0;
+        padding: 24px;
+        max-width: 520px;
+      }
+
+      @media (prefers-color-scheme: dark) {
+        body {
+          color: #e6edf3;
+          background: #0d1117;
+        }
+        input[type="password"],
+        input[type="text"] {
+          background: #161b22;
+          color: #e6edf3;
+          border-color: #30363d;
+        }
+        input[type="password"]:focus,
+        input[type="text"]:focus {
+          border-color: #388bfd;
+          box-shadow: 0 0 0 3px rgba(56, 139, 253, 0.4);
+        }
+      }
+
+      h1 {
+        font-size: 20px;
+        margin: 0 0 4px;
+      }
+
+      p.subtitle {
+        color: #57606a;
+        margin: 0 0 24px;
+      }
+
+      @media (prefers-color-scheme: dark) {
+        p.subtitle {
+          color: #8b949e;
+        }
+      }
+
+      label {
+        display: block;
+        font-weight: 600;
+        margin-bottom: 6px;
+      }
+
+      input[type="password"],
+      input[type="text"] {
+        display: block;
+        width: 100%;
+        box-sizing: border-box;
+        padding: 5px 12px;
+        font-size: 14px;
+        border: 1px solid #d0d7de;
+        border-radius: 6px;
+        outline: none;
+        transition: border-color 0.15s, box-shadow 0.15s;
+      }
+
+      input[type="password"]:focus,
+      input[type="text"]:focus {
+        border-color: #0969da;
+        box-shadow: 0 0 0 3px rgba(9, 105, 218, 0.3);
+      }
+
+      .field-hint {
+        font-size: 12px;
+        color: #57606a;
+        margin: 4px 0 16px;
+      }
+
+      @media (prefers-color-scheme: dark) {
+        .field-hint {
+          color: #8b949e;
+        }
+      }
+
+      .field-hint a {
+        color: inherit;
+      }
+
+      .actions {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        margin-top: 8px;
+      }
+
+      button[type="submit"] {
+        padding: 5px 16px;
+        font-size: 14px;
+        font-weight: 600;
+        color: #ffffff;
+        background: #1f883d;
+        border: 1px solid rgba(31, 35, 40, 0.15);
+        border-radius: 6px;
+        cursor: pointer;
+        transition: background 0.15s;
+      }
+
+      button[type="submit"]:hover {
+        background: #1a7f37;
+      }
+
+      button[type="submit"]:focus-visible {
+        outline: 2px solid #0969da;
+        outline-offset: 2px;
+      }
+
+      .show-toggle {
+        background: none;
+        border: none;
+        color: #0969da;
+        cursor: pointer;
+        font-size: 12px;
+        padding: 0;
+        text-decoration: underline;
+      }
+
+      @media (prefers-color-scheme: dark) {
+        .show-toggle {
+          color: #58a6ff;
+        }
+      }
+
+      #status-msg {
+        font-size: 13px;
+        font-weight: 600;
+      }
+
+      #status-msg.success {
+        color: #1a7f37;
+      }
+
+      #status-msg.error {
+        color: #cf222e;
+      }
+
+      @media (prefers-color-scheme: dark) {
+        #status-msg.success {
+          color: #3fb950;
+        }
+        #status-msg.error {
+          color: #f85149;
+        }
+      }
+
+      .clear-cache-section {
+        margin-top: 32px;
+        padding-top: 16px;
+        border-top: 1px solid #d0d7de;
+      }
+
+      @media (prefers-color-scheme: dark) {
+        .clear-cache-section {
+          border-top-color: #30363d;
+        }
+      }
+
+      .clear-cache-section h2 {
+        font-size: 16px;
+        margin: 0 0 4px;
+      }
+
+      .clear-cache-section p {
+        color: #57606a;
+        margin: 0 0 12px;
+        font-size: 13px;
+      }
+
+      @media (prefers-color-scheme: dark) {
+        .clear-cache-section p {
+          color: #8b949e;
+        }
+      }
+
+      button.secondary {
+        padding: 5px 16px;
+        font-size: 14px;
+        font-weight: 600;
+        color: #24292f;
+        background: #f6f8fa;
+        border: 1px solid rgba(31, 35, 40, 0.15);
+        border-radius: 6px;
+        cursor: pointer;
+        transition: background 0.15s;
+      }
+
+      button.secondary:hover {
+        background: #eaeef2;
+      }
+
+      @media (prefers-color-scheme: dark) {
+        button.secondary {
+          color: #e6edf3;
+          background: #21262d;
+          border-color: #363b42;
+        }
+        button.secondary:hover {
+          background: #30363d;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <h1>GitHub Issue Releases</h1>
+    <p class="subtitle">
+      Shows which release(s) shipped the work in a GitHub issue.
+    </p>
+
+    <form id="options-form">
+      <label for="pat-input">Personal Access Token</label>
+      <input
+        type="password"
+        id="pat-input"
+        name="pat"
+        placeholder="ghp_xxxxxxxxxxxxxxxxxxxx"
+        autocomplete="off"
+        spellcheck="false"
+      />
+      <p class="field-hint">
+        Needs at least the <code>repo</code> scope (or <code>public_repo</code>
+        for public repos only).
+        <a
+          href="https://github.com/settings/tokens/new?scopes=repo&description=GitHub+Issue+Releases+extension"
+          target="_blank"
+          rel="noopener noreferrer"
+          >Create a token ↗</a
+        >
+      </p>
+
+      <div class="actions">
+        <button type="submit">Save</button>
+        <button type="button" class="show-toggle" id="toggle-visibility">
+          Show token
+        </button>
+        <span id="status-msg" role="status" aria-live="polite"></span>
+      </div>
+    </form>
+
+    <div class="clear-cache-section">
+      <h2>Cache</h2>
+      <p>Release data is cached for 5 minutes to reduce API calls.</p>
+      <button type="button" class="secondary" id="clear-cache-btn">
+        Clear cache
+      </button>
+      <span id="cache-status-msg" role="status" aria-live="polite"></span>
+    </div>
+
+    <script src="options.js"></script>
+  </body>
+</html>
