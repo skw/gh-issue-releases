@@ -14,7 +14,7 @@
   // Load saved PAT on page open
   // ---------------------------------------------------------------------------
 
-  chrome.storage.sync.get("githubPat", ({ githubPat }) => {
+  chrome.storage.local.get("githubPat", ({ githubPat }) => {
     if (githubPat) {
       patInput.value = githubPat;
     }
@@ -29,7 +29,7 @@
 
     const pat = patInput.value.trim();
 
-    chrome.storage.sync.set({ githubPat: pat }, () => {
+    chrome.storage.local.set({ githubPat: pat }, () => {
       if (chrome.runtime.lastError) {
         showStatus(statusMsg, "Error saving token.", "error");
       } else {
@@ -85,14 +85,22 @@
   // Helpers
   // ---------------------------------------------------------------------------
 
+  const statusTimeouts = new WeakMap();
+
   function showStatus(el, message, type) {
     el.textContent = message;
     el.className = type; // "success" or "error"
 
-    clearTimeout(el._timeout);
-    el._timeout = setTimeout(() => {
-      el.textContent = "";
-      el.className = "";
-    }, 4000);
+    const prev = statusTimeouts.get(el);
+    if (prev) clearTimeout(prev);
+
+    statusTimeouts.set(
+      el,
+      setTimeout(() => {
+        el.textContent = "";
+        el.className = "";
+        statusTimeouts.delete(el);
+      }, 4000)
+    );
   }
 })();

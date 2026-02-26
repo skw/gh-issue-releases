@@ -18,8 +18,11 @@
   }
 
   function isIssuePage() {
-    // Matches /:owner/:repo/issues/:number (no sub-paths)
-    return /^\/[^/]+\/[^/]+\/issues\/\d+\/?$/.test(location.pathname);
+    // Matches /:owner/:repo/issues/:number
+    // Allow trailing slash, query params, and hash fragments.
+    return /^\/[^/]+\/[^/]+\/issues\/\d+\/?(\?.*|#.*)?$/.test(
+      location.pathname + location.search + location.hash
+    );
   }
 
   // ---------------------------------------------------------------------------
@@ -35,7 +38,10 @@
 
   // Also observe DOM mutations in case the sidebar is rendered asynchronously
   // after the initial page load.
+  let injecting = false;
+
   const observer = new MutationObserver(() => {
+    if (injecting) return;
     if (!isIssuePage()) return;
     if (!document.getElementById(SECTION_ID)) {
       injectSection();
@@ -57,8 +63,12 @@
   }
 
   function injectSection() {
+    if (injecting) return;
+
     const sidebar = getSidebar();
     if (!sidebar) return;
+
+    injecting = true;
 
     const section = buildLoadingSection();
     insertIntoSidebar(sidebar, section);
@@ -69,6 +79,9 @@
       })
       .catch((err) => {
         section.replaceWith(buildErrorSection(err.message));
+      })
+      .finally(() => {
+        injecting = false;
       });
   }
 
@@ -197,21 +210,25 @@
   function fetchReleaseInfo() {
     const [, owner, repo, , issueNumber] = location.pathname.split("/");
     return new Promise((resolve, reject) => {
-      chrome.runtime.sendMessage(
-        {
-          type: "GET_RELEASE_INFO",
-          payload: { owner, repo, issueNumber: parseInt(issueNumber, 10) },
-        },
-        (response) => {
-          if (chrome.runtime.lastError) {
-            reject(new Error(chrome.runtime.lastError.message));
-          } else if (response && response.ok) {
-            resolve(response.data);
-          } else {
-            reject(new Error((response && response.error) || "Unknown error"));
+      try {
+        chrome.runtime.sendMessage(
+          {
+            type: "GET_RELEASE_INFO",
+            payload: { owner, repo, issueNumber: parseInt(issueNumber, 10) },
+          },
+          (response) => {
+            if (chrome.runtime.lastError) {
+              reject(new Error(chrome.runtime.lastError.message));
+            } else if (response && response.ok) {
+              resolve(response.data);
+            } else {
+              reject(new Error((response && response.error) || "Unknown error"));
+            }
           }
-        }
-      );
+        );
+      } catch (err) {
+        reject(err instanceof Error ? err : new Error(String(err)));
+      }
     });
   }
 
@@ -244,9 +261,38 @@
     if (diffDays < 7) return `${diffDays} days ago`;
     if (diffDays < 14) return "1 week ago";
     if (diffDays < 30) return `${Math.floor(diffDays / 7)} weeks ago`;
-    if (diffDays < 60) return "1 month ago";
-    if (diffDays < 365) return `${Math.floor(diffDays / 30)} months ago`;
-    if (diffDays < 730) return "1 year ago";
-    return `${Math.floor(diffDays / 365)} years ago`;
+
+    // For months and years, use calendar-aware differences instead of fixed day counts.
+    const now = new Date();
+    let years = now.getFullYear() - date.getFullYear();
+    let months = now.getMonth() - date.getMonth();
+    let days = now.getDate() - date.getDate();
+
+    // If the current day-of-month is before the original day-of-month,
+    // we haven't completed this month yet.
+    if (days < 0) {
+      months -= 1;
+    }
+
+    // Normalize negative months by borrowing from years.
+    if (months < 0) {
+      years -= 1;
+      months += 12;
+    }
+
+    const totalMonths = years * 12 + months;
+
+    if (totalMonths < 1) {
+      // Fallback for dates between 30 days and just under 1 calendar month.
+      return "1 month ago";
+    }
+
+    if (totalMonths < 12) {
+      if (totalMonths === 1) return "1 month ago";
+      return `${totalMonths} months ago`;
+    }
+
+    if (years <= 1) return "1 year ago";
+    return `${years} years ago`;
   }
 })();

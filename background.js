@@ -70,7 +70,7 @@ async function handleGetReleaseInfo({ owner, repo, issueNumber }) {
 
 async function getStoredPat() {
   return new Promise((resolve) => {
-    chrome.storage.sync.get("githubPat", ({ githubPat }) => {
+    chrome.storage.local.get("githubPat", ({ githubPat }) => {
       resolve(githubPat || "");
     });
   });
@@ -79,6 +79,9 @@ async function getStoredPat() {
 function buildHeaders(pat) {
   const headers = {
     Accept: "application/vnd.github+json",
+    // Pinned to 2022-11-28 — the latest stable version that covers all
+    // endpoints used here (timeline, releases, pulls). Update when a newer
+    // version offers features we need.
     "X-GitHub-Api-Version": "2022-11-28",
   };
   if (pat) {
@@ -95,11 +98,35 @@ async function fetchAllPages(url, pat) {
   let nextUrl = url;
   let page = 0;
 
-  while (nextUrl && page < 10) {
+  const MAX_PAGES = 10;
+  while (nextUrl && page < MAX_PAGES) {
     const res = await fetch(nextUrl, { headers: buildHeaders(pat) });
     if (!res.ok) {
-      const text = await res.text();
-      throw new Error(`GitHub API error ${res.status}: ${text}`);
+      let safeMessage = "Request failed";
+      try {
+        const rawText = await res.text();
+        if (rawText) {
+          let candidate = rawText;
+          try {
+            const parsed = JSON.parse(rawText);
+            if (parsed && typeof parsed.message === "string") {
+              candidate = parsed.message;
+            }
+          } catch (_parseErr) {
+            // rawText was not JSON; fall back to using it directly
+          }
+          candidate = candidate.replace(/\s+/g, " ").trim();
+          if (candidate.length > 300) {
+            candidate = candidate.slice(0, 300) + "\u2026";
+          }
+          if (candidate) {
+            safeMessage = candidate;
+          }
+        }
+      } catch (_readErr) {
+        // Ignore errors reading the body; keep generic message.
+      }
+      throw new Error(`GitHub API error ${res.status}: ${safeMessage}`);
     }
     const data = await res.json();
     if (Array.isArray(data)) {
@@ -107,6 +134,12 @@ async function fetchAllPages(url, pat) {
     }
     nextUrl = getNextPageUrl(res.headers.get("Link"));
     page++;
+  }
+
+  if (nextUrl) {
+    console.warn(
+      `[gh-issue-releases] Pagination limit reached (${MAX_PAGES} pages). Results may be incomplete for: ${url}`
+    );
   }
 
   return results;
@@ -134,7 +167,8 @@ async function getClosingPRs(owner, repo, issueNumber, pat) {
     return [];
   }
 
-  const prs = new Map(); // keyed by PR number to deduplicate
+  // Collect PR numbers first, then batch-fetch merge commit SHAs.
+  const prEntries = new Map(); // number -> { merged_at }
 
   for (const event of events) {
     if (
@@ -143,12 +177,10 @@ async function getClosingPRs(owner, repo, issueNumber, pat) {
       event.source.issue
     ) {
       const pr = event.source.issue;
-      if (!prs.has(pr.number)) {
-        prs.set(pr.number, {
+      if (!prEntries.has(pr.number)) {
+        prEntries.set(pr.number, {
           number: pr.number,
-          merge_commit_sha: pr.pull_request?.merged_at
-            ? await getMergeCommitSHA(owner, repo, pr.number, pat)
-            : null,
+          merged_at: pr.pull_request?.merged_at ?? null,
         });
       }
     } else if (event.event === "cross-referenced" && event.source?.issue) {
@@ -157,17 +189,33 @@ async function getClosingPRs(owner, repo, issueNumber, pat) {
         src.pull_request &&
         event.source.repository?.full_name === `${owner}/${repo}`
       ) {
-        if (!prs.has(src.number)) {
-          prs.set(src.number, {
+        if (!prEntries.has(src.number)) {
+          prEntries.set(src.number, {
             number: src.number,
-            merge_commit_sha: src.pull_request?.merged_at
-              ? await getMergeCommitSHA(owner, repo, src.number, pat)
-              : null,
+            merged_at: src.pull_request?.merged_at ?? null,
           });
         }
       }
     }
   }
+
+  // Batch-fetch merge commit SHAs in parallel for merged PRs.
+  const entries = Array.from(prEntries.values());
+  const shaResults = await Promise.all(
+    entries.map((entry) =>
+      entry.merged_at
+        ? getMergeCommitSHA(owner, repo, entry.number, pat)
+        : Promise.resolve(null)
+    )
+  );
+
+  const prs = new Map();
+  entries.forEach((entry, idx) => {
+    prs.set(entry.number, {
+      number: entry.number,
+      merge_commit_sha: shaResults[idx],
+    });
+  });
 
   return Array.from(prs.values());
 }
@@ -231,8 +279,14 @@ async function getCachedReleases(owner, repo, pat) {
  * or if the release's target commit SHA is one of the merge SHAs.
  */
 function releaseReferencesPR(release, prNumbers, mergeSHAs) {
-  // Check target commitish / SHA match.
-  if (release.target_commitish && mergeSHAs.has(release.target_commitish)) {
+  // target_commitish is often a branch name (e.g. "main"); only compare
+  // when it looks like a full 40-character commit SHA.
+  const targetCommitish = release.target_commitish;
+  if (
+    typeof targetCommitish === "string" &&
+    /^[0-9a-f]{40}$/i.test(targetCommitish) &&
+    mergeSHAs.has(targetCommitish)
+  ) {
     return true;
   }
 

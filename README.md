@@ -5,7 +5,7 @@ A Chrome extension that adds a **Releases** section to GitHub issue pages, showi
 ## How it works
 
 1. **Detects GitHub issue pages** — activates on URLs matching `github.com/:owner/:repo/issues/:number`.
-2. **Finds linked PRs** — queries the GitHub API issue timeline for `closed` and `cross-referenced` events that link back to a pull request.
+2. **Finds linked PRs** — queries the GitHub API issue timeline for `closed` events and `cross-referenced` events, including any pull request that mentioned the issue (not just PRs that closed it).
 3. **Finds releases** — fetches the repository's releases and checks whether each release's body mentions the PR number (`#123`).
 4. **Renders a sidebar section** — injects a "Releases" section in the issue sidebar, styled to match GitHub's native Primer UI.
 
