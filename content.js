@@ -86,12 +86,18 @@
   }
 
   function getSidebar() {
-    // GitHub renders the sidebar in a <div> with role="complementary" or
-    // in a specific layout column. Try several selectors in order of preference.
+    // GitHub's new issue view uses data-testid attributes on sidebar sections.
+    // Find the sidebar container by locating a known section and going to its parent.
+    const knownSection =
+      document.querySelector("[data-testid='sidebar-development-section']") ||
+      document.querySelector("[data-testid='sidebar-labels-section']") ||
+      document.querySelector("[data-testid='sidebar-assignees-section']") ||
+      document.querySelector("[data-testid^='sidebar-']");
+    if (knownSection) return knownSection.parentElement;
+
+    // Legacy selectors as fallback.
     return (
       document.querySelector(".Layout-sidebar") ||
-      document.querySelector("[data-testid='issue-sidebar']") ||
-      document.querySelector(".sidebar-attachments") ||
       document.querySelector(".discussion-sidebar")
     );
   }
@@ -107,16 +113,19 @@
   }
 
   function findDevelopmentSection(sidebar) {
-    // GitHub's "Development" section contains an <h3> or similar with that text.
-    const headings = sidebar.querySelectorAll(
-      "h3, [class*='sidebar-heading'], .discussion-sidebar-item"
+    // New GitHub UI uses data-testid for sidebar sections.
+    const byTestId = sidebar.querySelector(
+      "[data-testid='sidebar-development-section']"
     );
+    if (byTestId) return byTestId;
+
+    // Legacy fallback: search for a heading containing "Development".
+    const headings = sidebar.querySelectorAll("h3");
     for (const el of headings) {
       if (/development/i.test(el.textContent)) {
-        // Return the closest container block.
         return (
+          el.closest("[data-testid^='sidebar-']") ||
           el.closest(".discussion-sidebar-item") ||
-          el.closest("[class*='sidebar-section']") ||
           el
         );
       }
