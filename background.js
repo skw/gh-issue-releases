@@ -154,8 +154,8 @@ function getNextPageUrl(linkHeader) {
 /**
  * Find all PRs that closed the given issue.
  * Uses the issue timeline endpoint and looks for:
- *   - `closed` events where source is a PR
- *   - `cross-referenced` events from PRs with `will_close_issue: true`
+ *   - `cross-referenced` events from PRs in the same repo
+ *   - `closed` events with a commit_id that may link back to a PR
  */
 async function getClosingPRs(owner, repo, issueNumber, pat) {
   const url = `https://api.github.com/repos/${owner}/${repo}/issues/${issueNumber}/timeline?per_page=100`;
@@ -167,34 +167,27 @@ async function getClosingPRs(owner, repo, issueNumber, pat) {
     return [];
   }
 
+  const expectedRepoSuffix = `/repos/${owner}/${repo}`;
+
   // Collect PR numbers first, then batch-fetch merge commit SHAs.
   const prEntries = new Map(); // number -> { merged_at }
 
   for (const event of events) {
-    if (
-      event.event === "closed" &&
-      event.source?.type === "pull_request" &&
-      event.source.issue
-    ) {
-      const pr = event.source.issue;
-      if (!prEntries.has(pr.number)) {
-        prEntries.set(pr.number, {
-          number: pr.number,
-          merged_at: pr.pull_request?.merged_at ?? null,
-        });
-      }
-    } else if (event.event === "cross-referenced" && event.source?.issue) {
+    if (event.event === "cross-referenced" && event.source?.issue) {
       const src = event.source.issue;
-      if (
-        src.pull_request &&
-        event.source.repository?.full_name === `${owner}/${repo}`
-      ) {
-        if (!prEntries.has(src.number)) {
-          prEntries.set(src.number, {
-            number: src.number,
-            merged_at: src.pull_request?.merged_at ?? null,
-          });
-        }
+      if (!src.pull_request) continue;
+
+      // For same-repo references source.repository is absent; fall back to
+      // the repository_url on the nested issue object.
+      const isSameRepo =
+        event.source.repository?.full_name === `${owner}/${repo}` ||
+        (src.repository_url && src.repository_url.endsWith(expectedRepoSuffix));
+
+      if (isSameRepo && !prEntries.has(src.number)) {
+        prEntries.set(src.number, {
+          number: src.number,
+          merged_at: src.pull_request?.merged_at ?? null,
+        });
       }
     }
   }
