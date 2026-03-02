@@ -33,6 +33,9 @@
   // Listen for the custom event that fires on each Turbo page load.
   document.addEventListener("turbo:load", () => {
     cleanup();
+    // Clear cache on navigation so we fetch fresh data for new issues.
+    cachedReleases = null;
+    cachedIssueKey = null;
     init();
   });
 
@@ -41,6 +44,10 @@
   // GitHub's React app re-renders the sidebar.
   let injecting = false;
   let observerTimer = null;
+  // Cache the last fetched release data so re-injection after React
+  // re-renders is instant (no "Loading…" flash).
+  let cachedReleases = null;
+  let cachedIssueKey = null;
 
   const observer = new MutationObserver(() => {
     if (injecting) return;
@@ -70,6 +77,10 @@
     if (existing) existing.remove();
   }
 
+  function currentIssueKey() {
+    return location.pathname.split("/").slice(1, 5).join("/");
+  }
+
   function injectSection() {
     if (injecting) return;
 
@@ -78,18 +89,46 @@
 
     injecting = true;
 
+    // Pause observer while we modify the DOM to prevent feedback loops.
+    observer.disconnect();
+
+    const issueKey = currentIssueKey();
+
+    // If we already have cached data for this issue, render immediately
+    // — no loading state, no flicker.
+    if (cachedReleases !== null && cachedIssueKey === issueKey) {
+      const section = buildReleasesSection(cachedReleases);
+      insertIntoSidebar(sidebar, section);
+      injecting = false;
+      observer.observe(document.body, { childList: true, subtree: true });
+      return;
+    }
+
     const section = buildLoadingSection();
     insertIntoSidebar(sidebar, section);
 
     fetchReleaseInfo()
       .then((releases) => {
-        section.replaceWith(buildReleasesSection(releases));
+        cachedReleases = releases;
+        cachedIssueKey = issueKey;
+        // The loading section may have been removed by React already;
+        // check if it's still in the DOM before replacing.
+        if (section.isConnected) {
+          section.replaceWith(buildReleasesSection(releases));
+        } else if (!document.getElementById(SECTION_ID)) {
+          // Re-inject with the cached data.
+          const sb = getSidebar();
+          if (sb) insertIntoSidebar(sb, buildReleasesSection(releases));
+        }
       })
       .catch((err) => {
-        section.replaceWith(buildErrorSection(err.message));
+        if (section.isConnected) {
+          section.replaceWith(buildErrorSection(err.message));
+        }
       })
       .finally(() => {
         injecting = false;
+        observer.observe(document.body, { childList: true, subtree: true });
       });
   }
 
