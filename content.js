@@ -111,19 +111,12 @@
   }
 
   function insertIntoSidebar(sidebar, section) {
-    // Insert after the Development section's container rather than as a child
-    // of the sidebar content div, so GitHub's React re-renders don't destroy
-    // our section.
-    const devSection = findDevelopmentSection(sidebar);
-    if (devSection) {
-      devSection.after(section);
-      return;
-    }
-
-    // Fallback: append after the sidebar container itself.
+    // Insert AFTER the React-managed sidebar content container so that
+    // React re-renders of the container's children don't destroy our section.
     sidebar.after(section);
   }
 
+  // findDevelopmentSection kept for potential future use (e.g. legacy pages).
   function findDevelopmentSection(sidebar) {
     // New GitHub UI uses data-testid for sidebar sections.
     const byTestId = sidebar.querySelector(
