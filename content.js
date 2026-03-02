@@ -37,15 +37,23 @@
   });
 
   // Also observe DOM mutations in case the sidebar is rendered asynchronously
-  // after the initial page load.
+  // after the initial page load. Debounce to avoid rapid re-injection when
+  // GitHub's React app re-renders the sidebar.
   let injecting = false;
+  let observerTimer = null;
 
   const observer = new MutationObserver(() => {
     if (injecting) return;
     if (!isIssuePage()) return;
-    if (!document.getElementById(SECTION_ID)) {
-      injectSection();
-    }
+    if (document.getElementById(SECTION_ID)) return;
+
+    // Debounce: wait for DOM to settle before re-injecting.
+    clearTimeout(observerTimer);
+    observerTimer = setTimeout(() => {
+      if (!document.getElementById(SECTION_ID)) {
+        injectSection();
+      }
+    }, 300);
   });
 
   observer.observe(document.body, { childList: true, subtree: true });
@@ -103,13 +111,17 @@
   }
 
   function insertIntoSidebar(sidebar, section) {
-    // Try to insert after the "Development" section.
+    // Insert after the Development section's container rather than as a child
+    // of the sidebar content div, so GitHub's React re-renders don't destroy
+    // our section.
     const devSection = findDevelopmentSection(sidebar);
     if (devSection) {
       devSection.after(section);
-    } else {
-      sidebar.appendChild(section);
+      return;
     }
+
+    // Fallback: append after the sidebar container itself.
+    sidebar.after(section);
   }
 
   function findDevelopmentSection(sidebar) {
