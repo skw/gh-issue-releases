@@ -1,4 +1,4 @@
-# gh-issue-releases
+# gh-issue-releases 2
 
 A Chrome extension that adds a **Releases** section to GitHub issue pages, showing which release(s) shipped the work in that issue.
 
